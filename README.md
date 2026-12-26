@@ -32,4 +32,13 @@ https://raw.githubusercontent.com/easondsz-collab/SmartCN-Privacy-Rules/main/Sma
 1. 打开 Clash Verge Rev → 左侧 **「订阅」** → 右键点击右下角 **「全局扩展脚本（Script）」** → **「编辑文件」**。
 2. 全选替换粘贴 `SmartCN_Privacy_ClashVerge.js` 内容并保存。
 3. 在 **「设置」** 中关闭 **「DNS 覆写」** 与 **「IPv6」**，避免 GUI 覆写脚本内的防泄漏 DNS 设置。
-4. 回到 **「首页」** 保持 **「规则」** 模式并开启 **「系统代理」**（或按需开启虚拟网卡模式）。
+4. 回到 **「首页」** 保持 **「规则」** 模式并开启 **「系统代理」**（如需电脑端或热点共享给手机使用 **Red Pocket 红包卡 Wi-Fi Calling**，必须开启 **「虚拟网卡模式（TUN）」**，并在左侧 **「代理」** 的 **`🇺🇸 Wi-Fi Calling`** 策略组中选中一个**支持 UDP 的美国节点**）。
+
+---
+
+## 3. 美国 Wi-Fi Calling（Red Pocket 红包卡全三网）说明
+
+- 同时覆盖 **GSMA（AT&T）**、**GSMT（T-Mobile）**、**CDMA（Verizon）** 三大底层网络的 `ePDG` 域名、授权域名与官方 IP 段，精准限定美国 MCC（`310`–`313`）不误伤国内运营商。
+- 已自动加入 `fake-ip-filter`（Clash Verge）与 `always-real-ip`（Shadowrocket），确保 IPSec/IKEv2 拿到美国真实 ePDG IP 而非 Fake-IP，并通过美国节点加密 DoH 解析。
+- **注意**：Wi-Fi Calling 走 **UDP 500 / 4500**，普通 HTTP/HTTPS 代理节点不支持 UDP，务必选择支持 UDP 转发的美国节点（如 Shadowsocks / VMess / VLESS / Trojan / Hysteria2 / WireGuard 等）。
+

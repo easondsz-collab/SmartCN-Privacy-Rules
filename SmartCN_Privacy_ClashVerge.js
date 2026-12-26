@@ -1,16 +1,17 @@
 // SmartCN_Privacy_ClashVerge.js
 // Clash Verge Rev 全局扩展脚本（与手机端 Shadowrocket SmartCN_Privacy.conf 规则与防泄漏逻辑完全同步）
-// 更新日期：2026-12-24
+// 更新日期：2026-12-26
 //
 // 适用方式：Clash Verge Rev -> 订阅 -> 右下角「全局扩展脚本」-> 右键「编辑文件」-> 全部替换粘贴 -> 保存
 // 核心特性：
-// 1. 保留原订阅节点与代理组，自动识别主策略组（优先 PROXY）
+// 1. 保留原订阅节点与代理组，自动识别主策略组（优先 PROXY）并自动生成「🇺🇸 Wi-Fi Calling」美国专用策略组
 // 2. 严格防 DNS 泄漏与防污染：海外/未知域名全走代理加密 DoH（1.1.1.1 / 8.8.8.8 #PROXY），
 //    直连/国内/抖音/西瓜全部走阿里双 IP DoH（223.5.5.5 / 223.6.6.6 #DIRECT），绝不泄露给公司或运营商明文 DNS
-// 3. 抖音 / 西瓜视频 / 火山引擎 CDN 极速直连，分离海外版 TikTok 避免误伤
-// 4. 完整 AI & Apple 生态分流（ChatGPT/Sora、Claude、Gemini、Grok、Perplexity、Cursor、Copilot、Apple Intelligence/PCC）
-// 5. 不覆写 Clash Verge GUI 接管的设置项（mode、mixed-port、ipv6、tun 等），避免弹出"字段被应用设置覆盖"警告
-// 6. 不使用 IP-ASN（规避部分版本缺少 ASN.mmdb 导致内核 2 秒超时启动失败）且零外链 rule-providers，离线秒加载
+// 3. 完整支持美国 Wi-Fi Calling（Red Pocket 红包卡 GSMA/AT&T、GSMT/T-Mobile、CDMA/Verizon 全三网 ePDG 真实 IP 解析与分流）
+// 4. 抖音 / 西瓜视频 / 火山引擎 CDN 极速直连，分离海外版 TikTok 避免误伤
+// 5. 完整 AI & Apple 生态分流（ChatGPT/Sora、Claude、Gemini、Grok、Perplexity、Cursor、Copilot、Apple Intelligence/PCC）
+// 6. 不覆写 Clash Verge GUI 接管的设置项（mode、mixed-port、ipv6、tun 等），避免弹出"字段被应用设置覆盖"警告
+// 7. 不使用 IP-ASN（规避部分版本缺少 ASN.mmdb 导致内核 2 秒超时启动失败）且零外链 rule-providers，离线秒加载
 
 function detectProxyTarget(config) {
   const groups = Array.isArray(config["proxy-groups"]) ? config["proxy-groups"] : [];
@@ -42,6 +43,41 @@ function detectProxyTarget(config) {
   return "PROXY";
 }
 
+function ensureWifiCallingGroup(config, fallbackProxy) {
+  const groupName = "🇺🇸 Wi-Fi Calling";
+  const groups = Array.isArray(config["proxy-groups"]) ? config["proxy-groups"] : [];
+  if (groups.some((g) => g && g.name === groupName)) {
+    return groupName;
+  }
+
+  // 自动筛选订阅中的美国节点（排除流量/到期提示类伪节点），优先放顶部；同时保留主策略组兜底
+  const usRegex =
+    /美国|美西|美东|美中|(?:\bUS\b|\bUSA\b)|United States|洛杉矶|圣何塞|硅谷|西雅图|达拉斯|纽约|芝加哥|凤凰城|波特兰|俄勒冈|华盛顿|阿什本|Los Angeles|San Jose|Seattle|New York|Dallas|Chicago|Ashburn/i;
+  const infoRegex = /剩余|到期|套餐|官网|流量|重置|过期|网址|通知|群组|频道/;
+  const rawProxies = Array.isArray(config.proxies) ? config.proxies : [];
+  const usNodes = rawProxies
+    .filter((p) => p && p.name && usRegex.test(p.name) && !infoRegex.test(p.name))
+    .map((p) => p.name);
+
+  // 兼容仅使用 proxy-providers 的订阅：未找到显式美国节点时直接兜底主策略组
+  const candidates = Array.from(new Set([...usNodes, fallbackProxy]));
+  const wfcGroup = {
+    name: groupName,
+    type: "select",
+    proxies: candidates
+  };
+
+  // 插到主策略组之后，方便在 Clash Verge「代理」面板一眼看到并切换支持 UDP 的美国节点
+  const mainIdx = groups.findIndex((g) => g && g.name === fallbackProxy);
+  if (mainIdx >= 0) {
+    groups.splice(mainIdx + 1, 0, wfcGroup);
+  } else {
+    groups.unshift(wfcGroup);
+  }
+  config["proxy-groups"] = groups;
+  return groupName;
+}
+
 function main(config, profileName) {
   if (!config || typeof config !== "object") return config;
 
@@ -57,8 +93,10 @@ function main(config, profileName) {
   }
 
   const P = detectProxyTarget(config);
+  const WFC = ensureWifiCallingGroup(config, P);
   const directDoH = ["https://223.5.5.5/dns-query#DIRECT", "https://223.6.6.6/dns-query#DIRECT"];
   const proxyDoH = [`https://1.1.1.1/dns-query#${P}`, `https://8.8.8.8/dns-query#${P}`];
+  const wfcDoH = [`https://1.1.1.1/dns-query#${WFC}`, `https://8.8.8.8/dns-query#${WFC}`];
 
   // === 1. 严格分流与防泄漏 DNS 配置 ===
   config.dns = {
@@ -103,7 +141,21 @@ function main(config, profileName) {
       "+.stun.playstation.net",
       "xbox.*.microsoft.com",
       "+.xboxlive.com",
-      "+.cmpassport.com"
+      "+.cmpassport.com",
+      // 美国 Wi-Fi Calling（Red Pocket 红包卡 GSMA/GSMT/CDMA）必须返回真实 IP，禁止 Fake-IP
+      "+.mcc310.pub.3gppnetwork.org",
+      "+.mcc311.pub.3gppnetwork.org",
+      "+.mcc312.pub.3gppnetwork.org",
+      "+.mcc313.pub.3gppnetwork.org",
+      "+.epdg.epc.att.net",
+      "+.epdg.epc.att-idns.net",
+      "+.epdg.epc.firstnet.com",
+      "+.mobile.att.net",
+      "+.t-mobile.com",
+      "+.vzwwo.com",
+      "+.vzwfemto.com",
+      "+.redpocket.com",
+      "+.goredpocket.com"
     ],
     "default-nameserver": ["223.5.5.5", "223.6.6.6"],
     "proxy-server-nameserver": directDoH,
@@ -155,6 +207,20 @@ function main(config, profileName) {
       "+.toutiaoapi.com": directDoH,
       "+.toutiaovod.com": directDoH,
       "+.toutiaocdn.com": directDoH,
+      // 美国 Wi-Fi Calling 走美国节点 DoH 解析真实 ePDG 入口，确保 Geo-DNS 落到美国
+      "+.mcc310.pub.3gppnetwork.org": wfcDoH,
+      "+.mcc311.pub.3gppnetwork.org": wfcDoH,
+      "+.mcc312.pub.3gppnetwork.org": wfcDoH,
+      "+.mcc313.pub.3gppnetwork.org": wfcDoH,
+      "+.epdg.epc.att.net": wfcDoH,
+      "+.epdg.epc.att-idns.net": wfcDoH,
+      "+.epdg.epc.firstnet.com": wfcDoH,
+      "+.mobile.att.net": wfcDoH,
+      "+.t-mobile.com": wfcDoH,
+      "+.vzwwo.com": wfcDoH,
+      "+.vzwfemto.com": wfcDoH,
+      "+.redpocket.com": wfcDoH,
+      "+.goredpocket.com": wfcDoH,
       // 显式钉死核心海外/AI/检测域名到代理 DoH，防止被 geosite:cn 误伤
       "+.openai.com": proxyDoH,
       "+.chatgpt.com": proxyDoH,
@@ -298,6 +364,31 @@ function main(config, profileName) {
     "DOMAIN-SUFFIX,appsflyer.com,REJECT",
     "DOMAIN-SUFFIX,doubleclick.net,REJECT",
     "DOMAIN-SUFFIX,vungle.com,REJECT",
+
+    // --- 2.5 美国 Wi-Fi Calling（Red Pocket 红包卡全三网：GSMA/AT&T、GSMT/T-Mobile、CDMA/Verizon）---
+    // 需配合 Clash Verge 开启「TUN 模式」且在「🇺🇸 Wi-Fi Calling」组选择支持 UDP 的美国节点
+    `DOMAIN-SUFFIX,redpocket.com,${WFC}`,
+    `DOMAIN-SUFFIX,goredpocket.com,${WFC}`,
+    // 3GPP 美国运营商通用 VoWiFi / ePDG（精准限定美国 MCC 310-313，不误伤国内 MCC 460）
+    `DOMAIN-SUFFIX,mcc310.pub.3gppnetwork.org,${WFC}`,
+    `DOMAIN-SUFFIX,mcc311.pub.3gppnetwork.org,${WFC}`,
+    `DOMAIN-SUFFIX,mcc312.pub.3gppnetwork.org,${WFC}`,
+    `DOMAIN-SUFFIX,mcc313.pub.3gppnetwork.org,${WFC}`,
+    // Red Pocket GSMA（AT&T 底层）
+    `DOMAIN-SUFFIX,epdg.epc.att.net,${WFC}`,
+    `DOMAIN-SUFFIX,epdg.epc.att-idns.net,${WFC}`,
+    `DOMAIN-SUFFIX,epdg.epc.firstnet.com,${WFC}`,
+    `DOMAIN-SUFFIX,mobile.att.net,${WFC}`,
+    `IP-CIDR,107.64.0.0/10,${WFC},no-resolve`,
+    // Red Pocket GSMT（T-Mobile 底层）
+    `DOMAIN-SUFFIX,t-mobile.com,${WFC}`,
+    `IP-CIDR,208.54.0.0/16,${WFC},no-resolve`,
+    `IP-CIDR,66.94.0.0/19,${WFC},no-resolve`,
+    `IP-CIDR,206.29.177.36/32,${WFC},no-resolve`,
+    // Red Pocket CDMA（Verizon 底层）
+    `DOMAIN-SUFFIX,vzwwo.com,${WFC}`,
+    `DOMAIN-SUFFIX,vzwfemto.com,${WFC}`,
+    `IP-CIDR,141.207.0.0/16,${WFC},no-resolve`,
 
     // --- 3. 海外版 TikTok（置于国内抖音之上）---
     `DOMAIN-KEYWORD,tiktok,${P}`,
